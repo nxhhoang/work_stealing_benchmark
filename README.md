@@ -56,10 +56,6 @@ msbuild work_stealing_benchmark.sln
 python analysis/generate_report.py results/
 ```
 
-## Usage
-
-[Add specific usage examples based on your implementation]
-
 ## Performance Metrics
 
 The benchmark suite measures:
