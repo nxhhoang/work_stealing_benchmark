@@ -11,6 +11,7 @@ void Tasks::compute() {
     auto start = std::chrono::high_resolution_clock::now();
     while (std::chrono::high_resolution_clock::now() - start < std::chrono::microseconds(time * 10)) { 
     }
+    cnt.fetch_add(1, std::memory_order_relaxed);
 }
 
 int Tasks::getTime() {

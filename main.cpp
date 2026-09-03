@@ -43,7 +43,26 @@ void destroy_data() {
     tmp.clear();
 }
 
-void log_to_csv(string algorithm, string scenario, int threads, double time, long attempts, long successes, long tasksStolen) {
+void reset_task_counters() {
+    for (size_t i = 0; i < tmp.size(); ++i)
+        for (size_t j = 0; j < tmp[i].size(); ++j)
+            if (tmp[i][j]) tmp[i][j]->resetCnt();
+}
+
+pair<long, long> audit_tasks() {
+    long doubleExec = 0, lost = 0;
+    for (size_t i = 0; i < tmp.size(); ++i)
+        for (size_t j = 0; j < tmp[i].size(); ++j) {
+            if (!tmp[i][j]) continue;
+            int c = tmp[i][j]->getCnt();
+            if (c > 1) doubleExec++;
+            else if (c == 0) lost++;
+        }
+    return make_pair(doubleExec, lost);
+}
+
+void log_to_csv(string algorithm, string scenario, int threads, double time, long attempts, long successes, long tasksStolen,
+                long doubleExecuted = 0, long lostTasks = 0) {
     string filename = "benchmark_results.csv";
     ifstream checkFile(filename);
     bool exists = checkFile.good();
@@ -53,13 +72,14 @@ void log_to_csv(string algorithm, string scenario, int threads, double time, lon
     file.open(filename, ios::app); 
 
     if (!exists) {
-        file << "Algorithm,Threads,Scenario,Time(s),TotalAttempts,TotalSuccesses,TotalTasksStolen,SuccessRatio\n";
+        file << "Algorithm,Threads,Scenario,Time(s),TotalAttempts,TotalSuccesses,TotalTasksStolen,SuccessRatio,DoubleExecuted,LostTasks\n";
     }
 
     double ratio = (attempts > 0) ? (double)successes / attempts : 0.0;
     file << algorithm << "," << threads << "," << scenario << "," 
          << time << "," << attempts << "," << successes << "," 
-         << tasksStolen << "," << ratio << "\n";
+         << tasksStolen << "," << ratio << ","
+         << doubleExecuted << "," << lostTasks << "\n";
     
     file.close();
     cout << "  -> Logged: " << algorithm << " (" << threads << " threads) " << time << "s" << endl;
@@ -111,6 +131,7 @@ void run_half(string scenario) {
     SimpleTDBarrier barrier(0);
 
     for (int i = 0; i < num_threads; ++i) queues[i] = new HalfDeque<Tasks*>();
+    reset_task_counters();
     distribute_tasks(queues, scenario);
 
     auto start = chrono::high_resolution_clock::now();
@@ -125,6 +146,10 @@ void run_half(string scenario) {
     for (auto& t : threads) t.join();
     double duration = chrono::duration<double>(chrono::high_resolution_clock::now() - start).count();
 
+    pair<long, long> audit = audit_tasks();
+    cout << "  -> Audit Half-Steal: double-executed = " << audit.first
+         << ", lost = " << audit.second << endl;
+
     long totalAttempts = 0, totalSuccesses = 0, totalStolen = 0;
     for (auto w : workers) {
         totalAttempts += w->totalStealAttempts;
@@ -132,7 +157,7 @@ void run_half(string scenario) {
         totalStolen += w->totalTasksStolen;
         delete w;
     }
-    log_to_csv("Half-Steal", scenario, num_threads, duration, totalAttempts, totalSuccesses, totalStolen);
+    log_to_csv("Half-Steal", scenario, num_threads, duration, totalAttempts, totalSuccesses, totalStolen, audit.first, audit.second);
 
     for (int i = 0; i < num_threads; ++i) delete queues[i];
     delete[] queues;
@@ -143,6 +168,7 @@ void run_unbounded(string scenario) {
     SimpleTDBarrier barrier(0);
 
     for (int i = 0; i < num_threads; ++i) queues[i] = new UnBoundedDeque(20);
+    reset_task_counters();
     distribute_tasks(queues, scenario);
 
     auto start = chrono::high_resolution_clock::now();
@@ -157,6 +183,10 @@ void run_unbounded(string scenario) {
     for (auto& t : threads) t.join();
     double duration = chrono::duration<double>(chrono::high_resolution_clock::now() - start).count();
 
+    pair<long, long> audit = audit_tasks();
+    cout << "  -> Audit Unbounded: double-executed = " << audit.first
+         << ", lost = " << audit.second << endl;
+
     long totalAttempts = 0, totalSuccesses = 0, totalStolen = 0;
     for (auto w : workers) {
         totalAttempts += w->totalStealAttempts;
@@ -164,7 +194,7 @@ void run_unbounded(string scenario) {
         totalStolen += w->totalTasksStolen;
         delete w;
     }
-    log_to_csv("Unbounded", scenario, num_threads, duration, totalAttempts, totalSuccesses, totalStolen);
+    log_to_csv("Unbounded", scenario, num_threads, duration, totalAttempts, totalSuccesses, totalStolen, audit.first, audit.second);
 
     for (int i = 0; i < num_threads; ++i) delete queues[i];
     delete[] queues;
@@ -175,6 +205,7 @@ void run_bounded(string scenario) {
     SimpleTDBarrier barrier(0);
 
     for (int i = 0; i < num_threads; ++i) queues[i] = new BoundedDeque(queue_size);
+    reset_task_counters();
     distribute_tasks(queues, scenario);
 
     auto start = chrono::high_resolution_clock::now();
@@ -189,6 +220,10 @@ void run_bounded(string scenario) {
     for (auto& t : threads) t.join();
     double duration = chrono::duration<double>(chrono::high_resolution_clock::now() - start).count();
 
+    pair<long, long> audit = audit_tasks();
+    cout << "  -> Audit Bounded: double-executed = " << audit.first
+         << ", lost = " << audit.second << endl;
+
     long totalAttempts = 0, totalSuccesses = 0, totalStolen = 0;
     for (auto w : workers) {
         totalAttempts += w->totalStealAttempts;
@@ -196,7 +231,7 @@ void run_bounded(string scenario) {
         totalStolen += w->totalTasksStolen;
         delete w;
     }
-    log_to_csv("Bounded", scenario, num_threads, duration, totalAttempts, totalSuccesses, totalStolen);
+    log_to_csv("Bounded", scenario, num_threads, duration, totalAttempts, totalSuccesses, totalStolen, audit.first, audit.second);
 
     for (int i = 0; i < num_threads; ++i) delete queues[i];
     delete[] queues;
@@ -207,6 +242,7 @@ void run_workdealing(string scenario) {
     mutex* mutexes = new mutex[num_threads];
     SimpleTDBarrier barrier(0);
 
+    reset_task_counters();
     distribute_std_queue(queues, scenario);
 
     auto start = chrono::high_resolution_clock::now();
@@ -221,6 +257,10 @@ void run_workdealing(string scenario) {
     for (auto& t : threads) t.join();
     double duration = chrono::duration<double>(chrono::high_resolution_clock::now() - start).count();
 
+    pair<long, long> audit = audit_tasks();
+    cout << "  -> Audit WorkDealing: double-executed = " << audit.first
+         << ", lost = " << audit.second << endl;
+
     long totalAttempts = 0, totalSuccesses = 0, totalStolen = 0;
     for (auto w : workers) {
         totalAttempts += w->totalStealAttempts;
@@ -228,7 +268,7 @@ void run_workdealing(string scenario) {
         totalStolen += w->totalTasksStolen;
         delete w;
     }
-    log_to_csv("WorkDealing", scenario, num_threads, duration, totalAttempts, totalSuccesses, totalStolen);
+    log_to_csv("WorkDealing", scenario, num_threads, duration, totalAttempts, totalSuccesses, totalStolen, audit.first, audit.second);
 
     delete[] queues;
     delete[] mutexes;

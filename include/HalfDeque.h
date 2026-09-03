@@ -145,7 +145,7 @@ public:
         }
 
         StealRange emptySR = oldSR;
-        emptySR.top = oldSR.last + 1; 
+        emptySR.last = oldSR.top - 1;
         emptySR.tag = oldSR.tag + 1;
 
         if (stealRange.compare_exchange_strong(oldSR, emptySR)) {

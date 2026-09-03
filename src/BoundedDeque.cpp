@@ -20,6 +20,7 @@ Tasks* BoundedDeque::popBottom() {
         if (top->compareAndSet(oldTop, newTop, oldStamp, newStamp)) 
             return r;
     }
+    bottom = 0;
     top->set(newTop, newStamp);
     return nullptr;
 }
